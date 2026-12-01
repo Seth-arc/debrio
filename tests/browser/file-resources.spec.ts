@@ -220,10 +220,10 @@ test("crashed staged upload recovers after refresh without a local file or secon
   sql(
     "update public.resource_capability set enabled=true; update public.file_resource_capability set enabled=true;"
   );
-  await ownerWithWorkspace(page);
+  const { email } = await ownerWithWorkspace(page);
   await page.goto("/resources");
   const workspace = sql(
-    "select id from public.workspaces order by created_at desc limit 1;"
+    `select w.id from public.workspaces w join auth.users u on u.id=w.owner_id where u.email='${email}';`
   );
   const resource = randomUUID();
   const operation = randomUUID();

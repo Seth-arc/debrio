@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { createServer } from "node:net";
+import { expect, test, vi } from "vitest";
 import {
   FileValidationError,
   fileSha256,
@@ -114,4 +115,51 @@ test("scanner fails closed without a configured reachable engine", async () => {
   await expect(
     scanFileBytes(bytes("synthetic"), "127.0.0.1", 1)
   ).rejects.toMatchObject({ code: "scan_unavailable" });
+});
+
+test("scanner enforces the loaded definition age before sending file bytes", async () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  let version = "";
+  let scans = 0;
+  const server = createServer((socket) => {
+    socket.once("data", (data) => {
+      if (data.toString().startsWith("zVERSION\0")) socket.end(`${version}\0`);
+      else {
+        scans++;
+        socket.end("stream: OK\0");
+      }
+    });
+  });
+  try {
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve)
+    );
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("missing port");
+    for (const age of [0, 24 * 60 * 60 * 1000]) {
+      const date = new Date(now - age).toUTCString().replace("GMT", "").trim();
+      version = `ClamAV 1.5.5/28198/${date}`;
+      await expect(
+        scanFileBytes(bytes("synthetic"), "127.0.0.1", address.port)
+      ).resolves.toMatchObject({
+        signaturesAt: new Date(now - age).toISOString(),
+      });
+    }
+    expect(scans).toBe(2);
+    for (const date of [
+      new Date(now - 24 * 60 * 60 * 1000 - 1000).toUTCString(),
+      new Date(now + 1000).toUTCString(),
+      "invalid date",
+    ]) {
+      version = `ClamAV 1.5.5/28198/${date.replace("GMT", "").trim()}`;
+      await expect(
+        scanFileBytes(bytes("synthetic"), "127.0.0.1", address.port)
+      ).rejects.toMatchObject({ code: "scan_unavailable" });
+    }
+    expect(scans).toBe(2);
+  } finally {
+    clock.mockRestore();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
