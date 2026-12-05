@@ -305,6 +305,43 @@ describe(
       ).toMatchObject({ state: "complete" });
     });
 
+    test("a duplicate that sees zero factors after its first intent read reuses the completed intent", async () => {
+      const { input } = await fixture();
+      let release!: () => void;
+      let inspecting!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const beganInspection = new Promise<void>(
+        (resolve) => (inspecting = resolve)
+      );
+      const delayed = createClient(
+        LOCAL_SUPABASE_URL,
+        localSupabaseEnv.SUPABASE_SERVICE_ROLE_KEY,
+        {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            fetch: async (request, init) => {
+              if (String(request).includes(`/admin/users/${input.targetId}`)) {
+                inspecting();
+                await held;
+              }
+              return fetch(request, init);
+            },
+          },
+        }
+      );
+      const duplicate = runOperatorRecovery(delayed, input);
+      await beganInspection;
+      try {
+        expect(await runOperatorRecovery(service(), input)).toBe("complete");
+      } finally {
+        release();
+      }
+      expect(await duplicate).toBe("complete");
+      expect(
+        await readRecovery(service(), input.operationId, input.operatorId)
+      ).toMatchObject({ state: "complete" });
+    });
+
     test("only the scheduler can purge security receipts after 90 days", async () => {
       const { input } = await fixture();
       const admin = service();

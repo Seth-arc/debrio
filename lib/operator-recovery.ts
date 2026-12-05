@@ -211,10 +211,21 @@ export async function runOperatorRecovery(
     return "not_eligible";
 
   try {
-    const existing = await readRecovery(service, operationId, operatorId);
-    const target = existing
+    let existing = await readRecovery(service, operationId, operatorId);
+    let target = existing
       ? await inspectRecoveryAccount(service, targetId)
       : await inspectRecoveryTarget(service, targetId);
+    // A concurrent reset can remove the final factor between our first intent
+    // read and owner lookup. Recover that same persisted intent before refusing.
+    if (
+      !existing &&
+      (!target ||
+        target.email.toLowerCase() !== requestEmail ||
+        target.verifiedFactorIds.length === 0)
+    ) {
+      existing = await readRecovery(service, operationId, operatorId);
+      if (existing) target = await inspectRecoveryAccount(service, targetId);
+    }
     if (
       !target ||
       (!existing &&
