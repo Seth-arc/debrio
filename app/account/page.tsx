@@ -68,6 +68,11 @@ export default async function Account({
       <p>
         Signed in as <strong>{host.user.email}</strong>.
       </p>
+      {host.user.id === process.env.OPERATOR_AUTH_USER_ID && (
+        <p>
+          <Link href="/operator/mfa-recovery">Operator MFA recovery</Link>
+        </p>
+      )}
       {host.user.new_email && (
         <p>
           Waiting to change to <strong>{host.user.new_email}</strong>. Open the

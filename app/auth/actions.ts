@@ -57,7 +57,11 @@ const siteOrigin = async () => (await headers()).get("origin");
 
 // Only this literal is accepted, so no request value becomes a redirect target.
 const destination = (data: FormData) =>
-  text(data, "next") === "account" ? "/account" : "/workspace";
+  text(data, "next") === "account"
+    ? "/account"
+    : text(data, "next") === "operator"
+      ? "/operator/mfa-recovery"
+      : "/workspace";
 
 // A code can come from the main or a backup authenticator.
 async function verifyAnyCode(host: SignedInHost, code: string) {
@@ -248,7 +252,10 @@ export async function confirmIdentity(
   const owner = await accountOwner(false);
   if ("error" in owner) return owner;
   const error = await verifyAnyCode(owner.host, text(data, "code").trim());
-  if (!error) redirect("/account");
+  if (!error)
+    redirect(
+      text(data, "next") === "operator" ? "/operator/mfa-recovery" : "/account"
+    );
   return { error: message(error, CODE_ERRORS) };
 }
 

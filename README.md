@@ -82,7 +82,7 @@ recover it when restored. Never force-refresh an active dirty editor to upgrade 
 Physical retention cleanup/deletion operations and hosted readiness remain separate
 release gates. Manual screen-reader proof for these controls is still unverified.
 
-Next.js application with host sign-in (email + password plus an authenticator app) and a personal workspace, backed by Supabase, plus an opt-in synthetic LiveKit media probe. Hosts can reset a forgotten password (email link plus authenticator) and change their password or email after a fresh authenticator code; email changes need confirmation from both addresses. Owners can create a session and share its join link: guests ask to join with just a name and wait in a lobby, and the host admits, denies or removes them, closes the lobby, replaces the link or ends the session. Guests need no account; their private credential stays in an HttpOnly cookie and the database stores only its hash. A guest who changes or loses a device asks again as a returning person (also while the lobby is closed, or within 90 days after the session ends); the host verifies them and restores their existing place, and the old device is told its place moved. Joining while signed in shows the account to the host as evidence but grants nothing. Owners can build reusable workshop agendas: objectives and ordered activities with instructions, individual or group scope, planned minutes, labelled answer fields and links to an earlier activity's answer. "Mark ready to run" freezes a validated version (the database enforces both the agenda's structure and its readiness); later edits start a new draft, and workshops can be duplicated. Individual, unlinked agendas support execution and durable work as described above. The operator's authenticator reset and media authorization are not implemented yet.
+Next.js application with host sign-in (email + password plus an authenticator app) and a personal workspace, backed by Supabase, plus an opt-in synthetic LiveKit media probe. Hosts can reset a forgotten password (email link plus authenticator) and change their password or email after a fresh authenticator code; email changes need confirmation from both addresses. Owners can create a session and share its join link: guests ask to join with just a name and wait in a lobby, and the host admits, denies or removes them, closes the lobby, replaces the link or ends the session. Guests need no account; their private credential stays in an HttpOnly cookie and the database stores only its hash. A guest who changes or loses a device asks again as a returning person (also while the lobby is closed, or within 90 days after the session ends); the host verifies them and restores their existing place, and the old device is told its place moved. Joining while signed in shows the account to the host as evidence but grants nothing. Owners can build reusable workshop agendas: objectives and ordered activities with instructions, individual or group scope, planned minutes, labelled answer fields and links to an earlier activity's answer. "Mark ready to run" freezes a validated version (the database enforces both the agenda's structure and its readiness); later edits start a new draft, and workshops can be duplicated. Individual, unlinked agendas support execution and durable work as described above. Media authorization is not implemented yet. Operator MFA recovery requires explicit configuration and hosted safety proof.
 
 ### Non-media session groups
 
@@ -166,6 +166,44 @@ Open the same local URL and stop with Ctrl+C. Local hooks format staged files, t
 - Keep the media probe disabled on Vercel; its routes return 404 there. `NEXT_PUBLIC_*` values are browser-visible and must never contain administrative secrets.
 
 These are configuration instructions, not a deployment receipt. Hosted providers, capacity, billing and media remain unverified.
+
+## Operator MFA recovery
+
+The account recovery tool at `/operator/mfa-recovery` is disabled until a
+verified platform operator's Supabase Auth user ID is set as the server-only
+`OPERATOR_AUTH_USER_ID` and `SUPABASE_SERVICE_ROLE_KEY` is available. Do not
+put either value in `NEXT_PUBLIC_*`. The operator must have a current AAL2
+session and enter a TOTP code within ten minutes of each recovery. The tool
+cannot reset the operator's own factors.
+
+The human operator first receives the owner's request from their verified
+email and corroborates identity out of band. They look up the exact Auth user
+ID, check the account and workspace summary, re-enter that ID, then enter the request email and an
+opaque private case reference, then attest to those checks. The server records
+an operation before deleting verified factors. It confirms that factors and
+prior Auth sessions are gone before showing completion. If the outcome is
+uncertain, look up the owner again to recover the operation ID and reconcile
+that same intent; do not start another reset. A factor enrolled after the
+original intent requires manual review and is never deleted by that retry.
+Each claim removes at most two original factors; an owner with more factors
+needs repeated reconciliation of the same operation until factor and session
+checks confirm completion.
+After a confirmed reset, tell the owner through their verified contact
+channel to sign in with their existing password and enroll a new
+authenticator, then mark the notice sent. No password, factor seed or raw
+verification evidence belongs in the tool.
+
+The disposable local Auth version downgrades sessions after admin factor
+deletion rather than deleting them. A service-only migration function removes
+the owner's remaining `auth.sessions` rows; old tokens then fail Debrio's
+session-backed RLS. Confirm this behavior and the required administrative
+permissions against the intended hosted project before enabling the tool.
+The existing authenticated execution dispatcher purges completed recovery
+audit metadata 90 days after completion. Pending and uncertain operations
+remain visible and locked until reconciled; unresolved cases need operator
+review before any retention closure. Verify the hosted schedule before activation.
+Rollback removes `OPERATOR_AUTH_USER_ID` to block new resets while retaining
+the audit record; deleted factors cannot be restored.
 
 Dependency review uses an expiring exception only for withdrawn advisory [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), still present in the npm feed on 18 November 2026. The maintainer must remove/review it by 18 December 2026. ESLint 9.39.5 is pinned because the current Next.js React/accessibility lint plugins do not yet accept ESLint 10; upgrade when their peer ranges support it. No vulnerable runtime package is exempted.
 

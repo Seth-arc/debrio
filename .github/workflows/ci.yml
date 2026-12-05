@@ -45,6 +45,10 @@ jobs:
       - run: npm run test:integration
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - name: Create disposable operator for browser recovery proof
+        run: |
+          node scripts/setup-operator-local.mjs
+          node -e 'const f=require("./.artifacts/P2-01e/operator-fixture.json"); console.log(`OPERATOR_AUTH_USER_ID=${f.id}\nOPERATOR_TEST_EMAIL=${f.email}`)' >> "$GITHUB_ENV"
       - run: npm run test:browser
       - run: npm run test:media
       - run: npm run test:monitor

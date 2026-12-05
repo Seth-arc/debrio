@@ -15,11 +15,20 @@ export default async function Mfa({
 }: {
   searchParams: Promise<{ next?: string }>;
 }) {
-  // Only the literal "account" is passed on; see destination() in the actions.
-  const next = (await searchParams).next === "account" ? "account" : null;
+  // Only these literals are passed on; see destination() in the actions.
+  const requested = (await searchParams).next;
+  const next =
+    requested === "account" || requested === "operator" ? requested : null;
   const host = await currentHost();
   if (host.state === "signed-out") redirect("/sign-in");
-  if (host.state === "aal2") redirect(next ? "/account" : "/workspace");
+  if (host.state === "aal2")
+    redirect(
+      next === "operator"
+        ? "/operator/mfa-recovery"
+        : next === "account"
+          ? "/account"
+          : "/workspace"
+    );
   if (host.state !== "aal1") return <HostProblem state={host.state} />;
   const enrolled = host.verifiedFactorIds.length > 0;
   return (

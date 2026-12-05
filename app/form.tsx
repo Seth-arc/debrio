@@ -24,6 +24,7 @@ type Field = {
   minLength?: number;
   maxLength?: number;
   hint?: string;
+  required?: boolean;
 };
 
 // Each server reply is a new object; give it a stable key so a repeated message
@@ -78,6 +79,7 @@ export function Form({
                 name={field.name}
                 type="checkbox"
                 value="yes"
+                required={field.required}
                 aria-describedby={hintId}
               />
               <label htmlFor={`${id}-${field.name}`}>{field.label}</label>

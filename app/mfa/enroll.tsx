@@ -23,7 +23,7 @@ export function EnrollAuthenticator({
   next,
 }: {
   start: string;
-  next?: "account";
+  next?: "account" | "operator";
 }) {
   const [enrollment, startAction, pending] = useActionState<Enrollment>(
     startEnrollment,
