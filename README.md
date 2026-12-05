@@ -185,6 +185,9 @@ prior Auth sessions are gone before showing completion. If the outcome is
 uncertain, look up the owner again to recover the operation ID and reconcile
 that same intent; do not start another reset. A factor enrolled after the
 original intent requires manual review and is never deleted by that retry.
+Each claim removes at most two original factors; an owner with more factors
+needs repeated reconciliation of the same operation until factor and session
+checks confirm completion.
 After a confirmed reset, tell the owner through their verified contact
 channel to sign in with their existing password and enroll a new
 authenticator, then mark the notice sent. No password, factor seed or raw

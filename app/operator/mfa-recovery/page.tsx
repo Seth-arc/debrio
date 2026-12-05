@@ -208,7 +208,7 @@ export default async function OperatorMfaRecovery({
                 {record.state === "complete"
                   ? "Factors removed and prior sessions ended."
                   : record.state === "uncertain"
-                    ? "Recovery outcome is uncertain. Reconcile this operation."
+                    ? "Recovery is incomplete or uncertain. Reconcile this same operation; accounts with several factors may need another step."
                     : "Recovery is pending. Recheck this operation before any new request."}
               </p>
               {record.state !== "complete" && (
@@ -236,9 +236,7 @@ export default async function OperatorMfaRecovery({
               )}
               {record.notice_sent_at && <p>Owner notification recorded.</p>}
             </>
-          ) : owner &&
-            owner.verifiedFactorIds.length > 0 &&
-            owner.verifiedFactorIds.length <= 2 ? (
+          ) : owner && owner.verifiedFactorIds.length > 0 ? (
             <>
               <h2>Confirm factor reset</h2>
               <p>
@@ -281,11 +279,6 @@ export default async function OperatorMfaRecovery({
                 ]}
               />
             </>
-          ) : owner && owner.verifiedFactorIds.length > 2 ? (
-            <p role="status">
-              This account has more than two verified authenticators. Use manual
-              operator review.
-            </p>
           ) : (
             <p role="status">
               No verified authenticator remains. Reconcile an existing operation

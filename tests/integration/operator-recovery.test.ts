@@ -177,6 +177,39 @@ describe(
       expect(await runOperatorRecovery(service(), input)).toBe("complete");
     });
 
+    test("more than two original factors finish through the same bounded intent", async () => {
+      const { input, owner } = await fixture();
+      for (let i = 0; i < 2; i++) {
+        const enrolled = await owner.host.auth.mfa.enroll({
+          factorType: "totp",
+          friendlyName: `Additional synthetic authenticator ${i + 1}`,
+        });
+        expect(enrolled.error).toBeNull();
+        const verified = await owner.host.auth.mfa.challengeAndVerify({
+          factorId: enrolled.data!.id,
+          code: totp(enrolled.data!.totp.secret),
+        });
+        expect(verified.error).toBeNull();
+      }
+      expect(
+        (await inspectRecoveryTarget(service(), owner.userId))
+          ?.verifiedFactorIds
+      ).toHaveLength(3);
+      expect(await runOperatorRecovery(service(), input)).toBe("uncertain");
+      expect(
+        await readRecovery(service(), input.operationId, input.operatorId)
+      ).toMatchObject({ state: "uncertain" });
+      expect(
+        (await inspectRecoveryTarget(service(), owner.userId))
+          ?.verifiedFactorIds
+      ).toHaveLength(1);
+      expect(await runOperatorRecovery(service(), input)).toBe("complete");
+      expect(
+        (await inspectRecoveryTarget(service(), owner.userId))
+          ?.verifiedFactorIds
+      ).toEqual([]);
+    });
+
     test("a lost success response is resolved from provider state without a second deletion", async () => {
       const { input } = await fixture();
       expect(await runOperatorRecovery(service("after"), input)).toBe(

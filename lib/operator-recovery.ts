@@ -38,8 +38,8 @@ export type RecoveryResult =
   | "conflict"
   | "unavailable";
 
-// Each provider call is bounded to 15 seconds. Recovery accepts at most two
-// existing factors; the five-minute claim covers its sequential calls.
+// Each provider call is bounded to 15 seconds. A claim removes at most two
+// original factors; further factors require reconciliation of the same intent.
 export function operatorService(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -219,8 +219,7 @@ export async function runOperatorRecovery(
       !target ||
       (!existing &&
         (target.email.toLowerCase() !== requestEmail ||
-          target.verifiedFactorIds.length === 0 ||
-          target.verifiedFactorIds.length > 2))
+          target.verifiedFactorIds.length === 0))
     )
       return "not_eligible";
     const requestDigest = digest(
@@ -251,8 +250,7 @@ export async function runOperatorRecovery(
       claimed.state !== "claimed" ||
       !claimed.claim ||
       !claimed.factor_ids ||
-      claimed.factor_ids.length === 0 ||
-      claimed.factor_ids.length > 2
+      claimed.factor_ids.length === 0
     )
       return "unavailable";
 
@@ -267,7 +265,7 @@ export async function runOperatorRecovery(
           current?.email.toLowerCase() === requestEmail &&
           current.verifiedFactorIds.every((id) => originalIds.includes(id))
         )
-          for (const factorId of current.verifiedFactorIds) {
+          for (const factorId of current.verifiedFactorIds.slice(0, 2)) {
             const removed = await service.auth.admin.mfa.deleteFactor({
               userId: targetId,
               id: factorId,

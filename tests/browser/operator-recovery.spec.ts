@@ -109,6 +109,22 @@ test("operator resets an owner and prior browser access ends", async ({
     await operatorPage
       .getByLabel("Private verification reference")
       .fill("case_123456");
+    // Bypass native required-field validation to reach the server action.
+    await operatorPage
+      .getByRole("button", { name: "Reset verified authenticators" })
+      .evaluate((button) => {
+        (button as HTMLButtonElement).form!.noValidate = true;
+      });
+    await operatorPage
+      .getByRole("button", { name: "Reset verified authenticators" })
+      .click();
+    await expect(operatorPage.locator("p.form-error")).toContainText(
+      "identity checks"
+    );
+    expect(
+      (await admin.auth.admin.mfa.listFactors({ userId: ownerId! })).data
+        ?.factors
+    ).toHaveLength(1);
     await operatorPage.getByRole("checkbox").check();
     await operatorPage
       .getByRole("button", { name: "Reset verified authenticators" })

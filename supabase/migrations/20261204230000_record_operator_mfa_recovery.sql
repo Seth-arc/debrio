@@ -8,7 +8,7 @@ create table public.operator_mfa_recoveries (
   verification_reference text not null check (verification_reference ~ '^[A-Za-z0-9_-]{6,80}$'),
   request_email text not null check (char_length(request_email) between 3 and 320),
   request_digest text not null check (request_digest ~ '^[0-9a-f]{64}$'),
-  original_factor_ids uuid[] not null check (cardinality(original_factor_ids) between 1 and 2),
+  original_factor_ids uuid[] not null check (cardinality(original_factor_ids) >= 1),
   identity_attested_at timestamptz not null default clock_timestamp(),
   state text not null check (state in ('pending', 'uncertain', 'complete')),
   claim_id uuid not null,
@@ -42,7 +42,7 @@ begin
     or p_reference !~ '^[A-Za-z0-9_-]{6,80}$'
     or p_email is null or char_length(p_email) not between 3 and 320
     or p_digest !~ '^[0-9a-f]{64}$'
-    or cardinality(p_factor_ids) not between 1 and 2
+    or p_factor_ids is null or cardinality(p_factor_ids) < 1
   then
     raise exception 'invalid_recovery_intent' using errcode = '22023';
   end if;
