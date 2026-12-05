@@ -9,6 +9,7 @@ import { currentOperator } from "../../../lib/operator-access";
 import {
   inspectRecoveryTarget,
   operatorService,
+  readLatestRecovery,
   readRecovery,
   RECOVERY_UUID,
 } from "../../../lib/operator-recovery";
@@ -82,6 +83,18 @@ export default async function OperatorMfaRecovery({
   } else if (target && RECOVERY_UUID.test(target)) {
     try {
       owner = await inspectRecoveryTarget(service, target);
+      const latest = await readLatestRecovery(
+        service,
+        target,
+        access.host.user.id
+      );
+      if (
+        latest &&
+        (latest.state !== "complete" ||
+          !owner ||
+          owner.verifiedFactorIds.length === 0)
+      )
+        record = latest;
     } catch {
       lookupFailed = true;
     }
@@ -143,25 +156,51 @@ export default async function OperatorMfaRecovery({
             No recovery operation was found for this operator.
           </p>
         )}
-      {target && !owner && !lookupFailed && RECOVERY_UUID.test(target) && (
-        <p role="status">This account is not eligible for operator recovery.</p>
-      )}
-      {owner && (
+      {target &&
+        !owner &&
+        !record &&
+        !lookupFailed &&
+        RECOVERY_UUID.test(target) && (
+          <p role="status">
+            This account is not eligible for operator recovery.
+          </p>
+        )}
+      {(owner || record) && (
         <section aria-labelledby="recovery-owner">
-          <h2 id="recovery-owner">Verified account</h2>
-          <p>
-            Email: <strong>{owner.email}</strong>
-          </p>
-          <p>
-            Workspace:{" "}
-            <strong>
-              {owner.workspaces.map((item) => item.name).join(", ")}
-            </strong>
-          </p>
-          <p>Verified authenticators: {owner.verifiedFactorIds.length}</p>
+          <h2 id="recovery-owner">
+            {owner ? "Verified account" : "Recovery target"}
+          </h2>
+          {owner ? (
+            <>
+              <p>
+                Auth user ID: <code>{owner.id}</code>
+              </p>
+              <p>
+                Email: <strong>{owner.email}</strong>
+              </p>
+              <p>
+                Workspace:{" "}
+                <strong>
+                  {owner.workspaces.map((item) => item.name).join(", ")}
+                </strong>
+              </p>
+              <p>Verified authenticators: {owner.verifiedFactorIds.length}</p>
+            </>
+          ) : (
+            <p role="alert">
+              Owner details changed or are unavailable. Keep this operation for
+              manual review; do not start another reset.
+            </p>
+          )}
           {record ? (
             <>
               <h2>Recovery operation</h2>
+              <p>
+                Auth user ID: <code>{record.target_id}</code>
+              </p>
+              <p>
+                Verified request email: <strong>{record.request_email}</strong>
+              </p>
               <p>
                 Operation ID: <code>{record.operation_id}</code>
               </p>
@@ -183,9 +222,9 @@ export default async function OperatorMfaRecovery({
               {record.state === "complete" && !record.notice_sent_at && (
                 <>
                   <p>
-                    Tell the owner through their already verified contact
-                    channel to sign in with their password and enroll a new
-                    authenticator. Send no password or setup key.
+                    Verify the contact channel again, then tell the owner to
+                    sign in with their password and enroll a new authenticator.
+                    Send no password or setup key.
                   </p>
                   <Form
                     action={markOwnerNotified}
@@ -197,7 +236,9 @@ export default async function OperatorMfaRecovery({
               )}
               {record.notice_sent_at && <p>Owner notification recorded.</p>}
             </>
-          ) : owner.verifiedFactorIds.length > 0 ? (
+          ) : owner &&
+            owner.verifiedFactorIds.length > 0 &&
+            owner.verifiedFactorIds.length <= 2 ? (
             <>
               <h2>Confirm factor reset</h2>
               <p>
@@ -210,6 +251,12 @@ export default async function OperatorMfaRecovery({
                 operation={randomUUID()}
                 hidden={{ target: owner.id }}
                 fields={[
+                  {
+                    name: "confirmTargetId",
+                    label: "Re-enter the exact Auth user ID",
+                    maxLength: 36,
+                    hint: "Type the ID shown above to confirm this target.",
+                  },
                   {
                     name: "requestEmail",
                     label: "Email address that sent the request",
@@ -234,6 +281,11 @@ export default async function OperatorMfaRecovery({
                 ]}
               />
             </>
+          ) : owner && owner.verifiedFactorIds.length > 2 ? (
+            <p role="status">
+              This account has more than two verified authenticators. Use manual
+              operator review.
+            </p>
           ) : (
             <p role="status">
               No verified authenticator remains. Reconcile an existing operation

@@ -7,6 +7,7 @@ import {
   ownerWithWorkspace,
 } from "../support/browser";
 import { SYNTHETIC_PASSWORD } from "../support/local-auth";
+import { sql } from "../support/database";
 import {
   LOCAL_SUPABASE_URL,
   localSupabaseEnv,
@@ -28,6 +29,9 @@ test("operator resets an owner and prior browser access ends", async ({
   const ownerContext = await browser.newContext();
   const operatorContext = await browser.newContext();
   let demoContext: BrowserContext | null = null;
+  const pauseDemo = async () => {
+    if (demoContext) await new Promise((resolve) => setTimeout(resolve, 1500));
+  };
   try {
     const ownerPage = await ownerContext.newPage();
     let operatorPage = await operatorContext.newPage();
@@ -77,7 +81,11 @@ test("operator resets an owner and prior browser access ends", async ({
     if (process.env.OPERATOR_RECOVERY_DEMO === "1") {
       demoContext = await browser.newContext({
         storageState: await operatorContext.storageState(),
-        recordVideo: { dir: ".artifacts/P2-01e/videos" },
+        viewport: { width: 1280, height: 900 },
+        recordVideo: {
+          dir: ".artifacts/P2-01e/videos",
+          size: { width: 1280, height: 900 },
+        },
       });
       operatorPage = await demoContext.newPage();
       operatorErrors = collectErrors(operatorPage);
@@ -89,13 +97,15 @@ test("operator resets an owner and prior browser access ends", async ({
     await expect(operatorPage.getByText(owner.email)).toBeVisible();
     await expectAccessible(operatorPage);
     await operatorPage
+      .getByLabel("Re-enter the exact Auth user ID")
+      .scrollIntoViewIfNeeded();
+    await pauseDemo();
+    await operatorPage
+      .getByLabel("Re-enter the exact Auth user ID")
+      .fill("00000000-0000-0000-0000-000000000000");
+    await operatorPage
       .getByLabel("Email address that sent the request")
-      .focus();
-    await operatorPage.keyboard.type("wrong@example.test");
-    await operatorPage.keyboard.press("Tab");
-    await expect(
-      operatorPage.getByLabel("Private verification reference")
-    ).toBeFocused();
+      .fill(owner.email);
     await operatorPage
       .getByLabel("Private verification reference")
       .fill("case_123456");
@@ -104,8 +114,28 @@ test("operator resets an owner and prior browser access ends", async ({
       .getByRole("button", { name: "Reset verified authenticators" })
       .click();
     await expect(operatorPage.locator("p.form-error")).toContainText(
+      "Confirm the exact account"
+    );
+    await pauseDemo();
+    await operatorPage
+      .getByLabel("Re-enter the exact Auth user ID")
+      .fill(ownerId!);
+    await operatorPage
+      .getByLabel("Email address that sent the request")
+      .focus();
+    await operatorPage.keyboard.press("Control+A");
+    await operatorPage.keyboard.type("wrong@example.test");
+    await operatorPage.keyboard.press("Tab");
+    await expect(
+      operatorPage.getByLabel("Private verification reference")
+    ).toBeFocused();
+    await operatorPage
+      .getByRole("button", { name: "Reset verified authenticators" })
+      .click();
+    await expect(operatorPage.locator("p.form-error")).toContainText(
       "not eligible"
     );
+    await pauseDemo();
     await operatorPage
       .getByLabel("Email address that sent the request")
       .fill(owner.email);
@@ -115,13 +145,31 @@ test("operator resets an owner and prior browser access ends", async ({
     await expect(
       operatorPage.getByRole("status").filter({ hasText: "Factors removed" })
     ).toBeVisible();
+    await operatorPage
+      .getByRole("status")
+      .filter({ hasText: "Factors removed" })
+      .scrollIntoViewIfNeeded();
+    await pauseDemo();
+    const operationId = new URL(operatorPage.url()).searchParams.get(
+      "operation"
+    );
+    expect(operationId).toBeTruthy();
     await expectAccessible(operatorPage);
+    await operatorPage.goto(`/operator/mfa-recovery?target=${ownerId}`);
+    await expect(
+      operatorPage.getByRole("status").filter({ hasText: "Factors removed" })
+    ).toBeVisible();
+    await operatorPage
+      .getByRole("status")
+      .filter({ hasText: "Factors removed" })
+      .scrollIntoViewIfNeeded();
     await operatorPage
       .getByRole("button", { name: "Mark owner notified" })
       .click();
     await expect(
       operatorPage.getByText("Owner notification recorded.")
     ).toBeVisible();
+    await pauseDemo();
     await ownerPage.goto("/workspace");
     await expect(
       ownerPage.getByRole("heading", { name: "Synthetic Practice" })
@@ -146,6 +194,27 @@ test("operator resets an owner and prior browser access ends", async ({
     await ownerPage.getByLabel("6-digit code").press("Enter");
     await expect(
       ownerPage.getByRole("heading", { name: "Synthetic Practice" })
+    ).toBeVisible();
+    sql(`delete from public.workspaces where owner_id='${ownerId}'`);
+    await operatorPage.goto(`/operator/mfa-recovery?target=${ownerId}`);
+    await expect(
+      operatorPage.getByRole("heading", { name: "Recovery target" })
+    ).toBeVisible();
+    await expect(
+      operatorPage.getByText(operationId!, { exact: true })
+    ).toBeVisible();
+    await expect(
+      operatorPage
+        .getByRole("alert")
+        .filter({ hasText: "Keep this operation for manual review" })
+    ).toBeVisible();
+    await operatorPage
+      .getByRole("alert")
+      .filter({ hasText: "Keep this operation for manual review" })
+      .scrollIntoViewIfNeeded();
+    await pauseDemo();
+    await expect(
+      operatorPage.getByRole("status").filter({ hasText: "Factors removed" })
     ).toBeVisible();
     expect(ownerErrors).toEqual([
       "Failed to load resource: the server responded with a status of 404 (Not Found)",

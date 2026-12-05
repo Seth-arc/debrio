@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { describe, expect, test } from "vitest";
 import {
   inspectRecoveryTarget,
+  readLatestRecovery,
   readRecovery,
   runOperatorRecovery,
 } from "../../lib/operator-recovery";
@@ -12,12 +13,18 @@ import {
 } from "../../scripts/local-supabase";
 import { client, confirmedHost, ownerWithMfa } from "../support/hosts";
 import { sql } from "../support/database";
+import { totp } from "../support/totp";
 
-const service = (fault?: "before" | "after") =>
+const service = (fault?: "before" | "after" | "session") =>
   createClient(LOCAL_SUPABASE_URL, localSupabaseEnv.SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       fetch: async (input, init) => {
+        if (
+          fault === "session" &&
+          String(input).includes("/rpc/revoke_operator_mfa_sessions")
+        )
+          throw new Error("test session purge outage");
         const factorDelete =
           init?.method === "DELETE" &&
           /\/admin\/users\/[^/]+\/factors\/[^/]+/.test(String(input));
@@ -68,6 +75,7 @@ describe(
         state: "complete",
         target_id: owner.userId,
         verification_reference: "case_123456",
+        request_email: owner.email,
         identity_attested_at: expect.any(String),
       });
       expect(
@@ -179,6 +187,76 @@ describe(
       ).toMatchObject({ state: "complete" });
     });
 
+    test("lost response can be reopened by target after a restart", async () => {
+      const { input } = await fixture();
+      expect(await runOperatorRecovery(service("before"), input)).toBe(
+        "uncertain"
+      );
+      expect(
+        await readLatestRecovery(service(), input.targetId, input.operatorId)
+      ).toMatchObject({
+        operation_id: input.operationId,
+        state: "uncertain",
+      });
+      sql(`delete from public.workspaces where owner_id='${input.targetId}'`);
+      expect(await inspectRecoveryTarget(service(), input.targetId)).toBeNull();
+      expect(
+        await readLatestRecovery(service(), input.targetId, input.operatorId)
+      ).toMatchObject({
+        operation_id: input.operationId,
+        state: "uncertain",
+      });
+      expect(await runOperatorRecovery(service(), input)).toBe("uncertain");
+      expect(
+        (await service().auth.admin.mfa.listFactors({ userId: input.targetId }))
+          .data?.factors
+      ).toHaveLength(1);
+    });
+
+    test("changed ownership permits state reconciliation without a new deletion", async () => {
+      const { input } = await fixture();
+      expect(await runOperatorRecovery(service("session"), input)).toBe(
+        "uncertain"
+      );
+      sql(`delete from public.workspaces where owner_id='${input.targetId}'`);
+      expect(await runOperatorRecovery(service(), input)).toBe("complete");
+      expect(
+        await readRecovery(service(), input.operationId, input.operatorId)
+      ).toMatchObject({ state: "complete" });
+    });
+
+    test("retry never deletes a factor enrolled after the original intent", async () => {
+      const { input, owner } = await fixture();
+      expect(await runOperatorRecovery(service("session"), input)).toBe(
+        "uncertain"
+      );
+      expect(
+        (await inspectRecoveryTarget(service(), owner.userId))
+          ?.verifiedFactorIds
+      ).toEqual([]);
+      const fresh = client();
+      const signedIn = await fresh.auth.signInWithPassword({
+        email: owner.email,
+        password: "correct horse battery 42",
+      });
+      expect(signedIn.error).toBeNull();
+      const enrolled = await fresh.auth.mfa.enroll({ factorType: "totp" });
+      expect(enrolled.error).toBeNull();
+      const verified = await fresh.auth.mfa.challengeAndVerify({
+        factorId: enrolled.data!.id,
+        code: totp(enrolled.data!.totp.secret),
+      });
+      expect(verified.error).toBeNull();
+      expect(await runOperatorRecovery(service(), input)).toBe("uncertain");
+      expect(
+        (await inspectRecoveryTarget(service(), owner.userId))
+          ?.verifiedFactorIds
+      ).toEqual([enrolled.data!.id]);
+      expect(
+        await readRecovery(service(), input.operationId, input.operatorId)
+      ).toMatchObject({ state: "uncertain" });
+    });
+
     test("concurrent duplicate submissions share one durable operation", async () => {
       const { input } = await fixture();
       const results = await Promise.all([
@@ -203,12 +281,27 @@ describe(
       ).not.toBeNull();
       expect((await admin.rpc("purge_operator_mfa_recoveries")).data).toBe(0);
       sql(
-        `update public.operator_mfa_recoveries set created_at=clock_timestamp()-interval '91 days' where operation_id='${input.operationId}'`
+        `update public.operator_mfa_recoveries set created_at=clock_timestamp()-interval '91 days', completed_at=clock_timestamp()-interval '91 days' where operation_id='${input.operationId}'`
       );
       expect((await admin.rpc("purge_operator_mfa_recoveries")).data).toBe(1);
       expect(
         await readRecovery(admin, input.operationId, input.operatorId)
       ).toBeNull();
+      const unresolved = await fixture();
+      expect(
+        await runOperatorRecovery(service("before"), unresolved.input)
+      ).toBe("uncertain");
+      sql(
+        `update public.operator_mfa_recoveries set created_at=clock_timestamp()-interval '91 days' where operation_id='${unresolved.input.operationId}'`
+      );
+      expect((await admin.rpc("purge_operator_mfa_recoveries")).data).toBe(0);
+      expect(
+        await readRecovery(
+          admin,
+          unresolved.input.operationId,
+          unresolved.input.operatorId
+        )
+      ).toMatchObject({ state: "uncertain" });
     });
   }
 );

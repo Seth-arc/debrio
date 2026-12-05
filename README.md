@@ -178,22 +178,27 @@ cannot reset the operator's own factors.
 
 The human operator first receives the owner's request from their verified
 email and corroborates identity out of band. They look up the exact Auth user
-ID, check the account and workspace summary, enter the request email and an
+ID, check the account and workspace summary, re-enter that ID, then enter the request email and an
 opaque private case reference, then attest to those checks. The server records
 an operation before deleting verified factors. It confirms that factors and
 prior Auth sessions are gone before showing completion. If the outcome is
-uncertain, reconcile the same operation ID; do not start another reset. Tell
-the owner through their verified contact channel to sign in with their
-existing password and enroll a new authenticator, then mark the notice sent.
-No password, factor seed or raw verification evidence belongs in the tool.
+uncertain, look up the owner again to recover the operation ID and reconcile
+that same intent; do not start another reset. A factor enrolled after the
+original intent requires manual review and is never deleted by that retry.
+After a confirmed reset, tell the owner through their verified contact
+channel to sign in with their existing password and enroll a new
+authenticator, then mark the notice sent. No password, factor seed or raw
+verification evidence belongs in the tool.
 
 The disposable local Auth version downgrades sessions after admin factor
 deletion rather than deleting them. A service-only migration function removes
 the owner's remaining `auth.sessions` rows; old tokens then fail Debrio's
 session-backed RLS. Confirm this behavior and the required administrative
 permissions against the intended hosted project before enabling the tool.
-The existing authenticated execution dispatcher also purges recovery audit
-metadata after 90 days; verify its hosted schedule before activation.
+The existing authenticated execution dispatcher purges completed recovery
+audit metadata 90 days after completion. Pending and uncertain operations
+remain visible and locked until reconciled; unresolved cases need operator
+review before any retention closure. Verify the hosted schedule before activation.
 Rollback removes `OPERATOR_AUTH_USER_ID` to block new resets while retaining
 the audit record; deleted factors cannot be restored.
 

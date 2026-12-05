@@ -3,7 +3,6 @@
 import { redirect } from "next/navigation";
 import { currentOperator } from "../../../lib/operator-access";
 import {
-  inspectRecoveryTarget,
   operatorService,
   readRecovery,
   RECOVERY_REFERENCE,
@@ -40,6 +39,7 @@ export async function startOperatorRecovery(
     !RECOVERY_UUID.test(targetId) ||
     !RECOVERY_UUID.test(operationId) ||
     !RECOVERY_REFERENCE.test(verificationReference) ||
+    value(data, "confirmTargetId") !== targetId ||
     data.get("attested") !== "yes"
   )
     return {
@@ -89,15 +89,11 @@ export async function reconcileOperatorRecovery(
     access.host.user.id
   ).catch(() => null);
   if (!record) return { error: unavailable };
-  const target = await inspectRecoveryTarget(service, record.target_id).catch(
-    () => null
-  );
-  if (!target) return { error: unavailable };
   const result = await runOperatorRecovery(service, {
     operationId,
     operatorId: access.host.user.id,
     targetId: record.target_id,
-    requestEmail: target.email,
+    requestEmail: record.request_email,
     verificationReference: record.verification_reference,
   });
   if (result === "not_eligible" || result === "conflict")
