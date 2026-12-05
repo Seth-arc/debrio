@@ -20,7 +20,9 @@ export async function POST(request: Request) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await db.rpc("expire_executions");
-  return error
+  if (error) return Response.json({ error: "unavailable" }, { status: 503 });
+  const purged = await db.rpc("purge_operator_mfa_recoveries");
+  return purged.error
     ? Response.json({ error: "unavailable" }, { status: 503 })
-    : Response.json({ expired: data });
+    : Response.json({ expired: data, recoveryAuditPurged: purged.data });
 }

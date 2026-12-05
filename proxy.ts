@@ -30,6 +30,7 @@ export const config = {
     "/workspace/:path*",
     "/mfa/:path*",
     "/account/:path*",
+    "/operator/:path*",
     "/sessions/:path*",
     "/workshops/:path*",
   ],
