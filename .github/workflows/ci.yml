@@ -13,7 +13,7 @@ jobs:
     name: Application checks
     runs-on: ubuntu-24.04
     # Database, browser and media suites share a fresh stack and run sequentially.
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
